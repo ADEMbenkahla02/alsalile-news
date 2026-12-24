@@ -1,9 +1,12 @@
 <?php
 
 use App\Http\Controllers\Api\V1\ArticleController;
+use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CatalogController;
+use App\Http\Controllers\Api\V1\JournalistController;
 use App\Http\Controllers\Api\V1\MediaController;
+use App\Http\Controllers\Api\V1\PublicationDelegationController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -18,9 +21,11 @@ Route::prefix('v1')->group(function (): void {
     Route::get('competitions', [CatalogController::class, 'competitions']);
     Route::get('matches', [CatalogController::class, 'matches']);
     Route::get('standings', [CatalogController::class, 'standings']);
-    Route::middleware('auth:sanctum')->group(function (): void {
+    Route::middleware(['auth:sanctum', 'active-user'])->group(function (): void {
         Route::post('auth/logout', [AuthController::class, 'logout']);
         Route::get('auth/me', [AuthController::class, 'me']);
+        Route::get('editorial/articles', [ArticleController::class, 'editorialIndex']);
+        Route::get('articles/{article}/management', [ArticleController::class, 'managementShow']);
         Route::post('articles', [ArticleController::class, 'store']);
         Route::match(['put', 'patch'], 'articles/{article}', [ArticleController::class, 'update']);
         Route::delete('articles/{article}', [ArticleController::class, 'destroy']);
@@ -31,5 +36,20 @@ Route::prefix('v1')->group(function (): void {
         Route::post('articles/{article}/publish', [ArticleController::class, 'publish']);
         Route::get('media', [MediaController::class, 'index']);
         Route::post('media', [MediaController::class, 'store']);
+
+        Route::get('journalists', [JournalistController::class, 'index']);
+        Route::post('journalists', [JournalistController::class, 'store']);
+        Route::get('journalists/{journalist}', [JournalistController::class, 'show']);
+        Route::match(['put', 'patch'], 'journalists/{journalist}', [JournalistController::class, 'update']);
+        Route::post('journalists/{journalist}/deactivate', [JournalistController::class, 'deactivate']);
+        Route::post('journalists/{journalist}/reactivate', [JournalistController::class, 'reactivate']);
+        Route::delete('journalists/{journalist}', [JournalistController::class, 'remove']);
+
+        Route::get('publication-delegations', [PublicationDelegationController::class, 'index']);
+        Route::post('publication-delegations', [PublicationDelegationController::class, 'store']);
+        Route::post('publication-delegations/{delegation}/revoke', [PublicationDelegationController::class, 'revoke']);
+
+        Route::get('audit-logs', [AuditLogController::class, 'index']);
+        Route::get('audit-logs/{auditLog}', [AuditLogController::class, 'show']);
     });
 });

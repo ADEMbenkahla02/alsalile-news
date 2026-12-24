@@ -9,6 +9,7 @@ use App\Models\Section;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -20,10 +21,17 @@ class ArticleApiTest extends TestCase
     {
         $author = User::factory()->create();
         $section = Section::create(['slug' => 'news', 'name' => ['en' => 'News']]);
-        $published = Article::create(['author_id' => $author->id, 'section_id' => $section->id, 'locale' => 'en', 'slug' => 'public-story', 'title' => 'Public story', 'content' => 'Body', 'status' => 'published', 'published_at' => now()]);
+        $published = Article::create(['author_id' => $author->id, 'section_id' => $section->id, 'locale' => 'en', 'slug' => 'public-story', 'title' => 'Public story', 'content' => 'Body', 'status' => 'draft']);
+        DB::table('articles')->where('id', $published->id)->update(['status' => 'published', 'published_at' => now()]);
+        $published->refresh();
         $draft = Article::create(['author_id' => $author->id, 'section_id' => $section->id, 'locale' => 'en', 'slug' => 'private-story', 'title' => 'Private story', 'content' => 'Body', 'status' => 'draft']);
-        $this->getJson('/api/v1/articles')->assertOk()->assertJsonFragment(['slug' => $published->slug])->assertJsonMissing(['slug' => $draft->slug]);
-        $this->getJson('/api/v1/articles/'.$published->id)->assertOk();
+        $author->delete();
+
+        $publicList = $this->getJson('/api/v1/articles')->assertOk()->assertJsonFragment(['slug' => $published->slug])->assertJsonMissing(['slug' => $draft->slug]);
+        $this->assertSame(['id', 'name'], array_keys($publicList->json('data.0.author')));
+        $publicArticle = $this->getJson('/api/v1/articles/'.$published->id)->assertOk();
+        $this->assertSame(['id', 'name'], array_keys($publicArticle->json('data.author')));
+        $this->assertSame($author->name, $publicArticle->json('data.author.name'));
         $this->getJson('/api/v1/articles/'.$draft->id)->assertNotFound();
     }
 
@@ -48,11 +56,12 @@ class ArticleApiTest extends TestCase
     {
         $user = User::factory()->create();
         $section = Section::create(['slug' => 'desk', 'name' => ['en' => 'Desk']]);
-        $article = Article::create(['author_id' => $user->id, 'section_id' => $section->id, 'locale' => 'en', 'slug' => 'ready', 'title' => 'Ready', 'content' => 'Body', 'status' => 'approved']);
+        $article = Article::create(['author_id' => $user->id, 'section_id' => $section->id, 'locale' => 'en', 'slug' => 'ready', 'title' => 'Ready', 'content' => 'Body', 'status' => 'submitted']);
         $role = Role::create(['name' => 'editor-in-chief', 'label' => 'Editor in chief']);
         $role->permissions()->attach(Permission::create(['name' => 'articles.publish', 'label' => 'Publish']));
         $user->roles()->attach($role);
         Sanctum::actingAs($user);
+        $this->postJson('/api/v1/articles/'.$article->id.'/approve')->assertOk();
         $this->postJson('/api/v1/articles/'.$article->id.'/publish')->assertOk()->assertJsonPath('data.status', 'published');
     }
 
@@ -75,11 +84,12 @@ class ArticleApiTest extends TestCase
         Cache::put('articles:cache-version', 1);
         $user = User::factory()->create();
         $section = Section::create(['slug' => 'desk', 'name' => ['en' => 'Desk']]);
-        $article = Article::create(['author_id' => $user->id, 'section_id' => $section->id, 'locale' => 'en', 'slug' => 'cached', 'title' => 'Cached', 'content' => 'Body', 'status' => 'approved']);
-        $role = Role::create(['name' => 'publisher', 'label' => 'Publisher']);
+        $article = Article::create(['author_id' => $user->id, 'section_id' => $section->id, 'locale' => 'en', 'slug' => 'cached', 'title' => 'Cached', 'content' => 'Body', 'status' => 'submitted']);
+        $role = Role::create(['name' => 'editor-in-chief', 'label' => 'Editor in chief']);
         $role->permissions()->attach(Permission::create(['name' => 'articles.publish', 'label' => 'Publish']));
         $user->roles()->attach($role);
         Sanctum::actingAs($user);
+        $this->postJson('/api/v1/articles/'.$article->id.'/approve')->assertOk();
         $this->postJson('/api/v1/articles/'.$article->id.'/publish')->assertOk();
         $this->assertSame(2, Cache::get('articles:cache-version'));
         $this->assertSame('preserve', Cache::get('unrelated:sentinel'));

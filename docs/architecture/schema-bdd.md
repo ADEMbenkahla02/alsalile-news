@@ -23,3 +23,5 @@ erDiagram
 ```
 
 Les associations N:N passent par des tables pivot. Les fichiers médias restent sur le disque; la base stocke leurs chemins et métadonnées.
+
+La colonne nullable `articles.approved_content_hash` conserve l'empreinte du contenu éditorial approuvé. Les articles approuvés avant l'ajout de cette colonne doivent être réapprouvés avant publication.

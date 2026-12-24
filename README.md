@@ -19,6 +19,7 @@ Set `DB_CONNECTION=sqlite` in the local, untracked `.env`. Keep `DB_DATABASE` em
 
 ```powershell
 php artisan migrate
+php artisan db:seed --class=EditorialAccessSeeder
 php artisan storage:link
 npm ci
 npm run build
@@ -34,6 +35,10 @@ Run the database queue worker in a separate terminal with `php artisan queue:wor
 ## Tests
 
 `php artisan test` runs against SQLite `:memory:` as configured in `phpunit.xml`; it does not use the development database. API route and schema notes are in `docs/api/v1.md` and `docs/architecture/schema-bdd.md`.
+
+## Editorial security (Task 03)
+
+The API includes active/inactive journalist account management, ownership-scoped newsroom listing, publication delegations, version-bound editorial approval, and transactionally audited editorial actions. Editorial roles and permissions are provisioned with `php artisan db:seed --class=EditorialAccessSeeder`; assign the editor-in-chief role to an authorized account through a controlled administrative process. Audit mutation guards include database triggers, but a database administrator can still disable or drop them. See `docs/api/v1.md`, `docs/architecture/matrice-des-droits.md`, `docs/architecture/rapport-tache-03.md` and the [final Task 03 audit report](docs/architecture/rapport-final-audit-tache-03.md).
 
 <p align="center">
 <a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>

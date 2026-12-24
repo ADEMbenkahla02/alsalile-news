@@ -16,6 +16,9 @@ class AuthController extends Controller
     {
         $credentials = $request->validate(['email' => ['required', 'email'], 'password' => ['required', 'string']]);
         $user = User::where('email', $credentials['email'])->first();
+        if ($user && (! $user->is_active || $user->trashed())) {
+            throw ValidationException::withMessages(['email' => ['This account is inactive.']]);
+        }
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages(['email' => ['The provided credentials are incorrect.']]);
         }

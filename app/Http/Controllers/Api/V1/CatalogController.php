@@ -22,7 +22,13 @@ class CatalogController extends Controller
     {
         abort_unless($section->is_active, 404);
 
-        return response()->json(['data' => $section->load('categories')]);
+        return response()->json([
+            'data' => $section->load([
+                'categories' => fn ($query) => $query->where('is_active', true)->with([
+                    'children' => fn ($children) => $children->where('is_active', true),
+                ]),
+            ]),
+        ]);
     }
 
     public function editions(): JsonResponse

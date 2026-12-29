@@ -13,19 +13,20 @@ use Illuminate\Support\Facades\Hash;
 
 class JournalistController extends Controller
 {
-    private function authorizeChief(Request $request): void
+    private function authorizeAdmin(Request $request): void
     {
-        abort_unless($request->user()?->isEditorInChief(), 403);
+        $user = $request->user();
+        abort_unless($user?->isAdmin() && $user->hasPermission('journalists.manage'), 403);
     }
 
-    private function protectChief(User $user): void
+    private function protectAdmin(User $user): void
     {
-        abort_if($user->isEditorInChief(), 403, 'The editor-in-chief account cannot be modified this way.');
+        abort_if($user->isAdmin(), 403, 'The administrator account cannot be modified this way.');
     }
 
     public function index(Request $request): JsonResponse
     {
-        $this->authorizeChief($request);
+        $this->authorizeAdmin($request);
         $journalists = User::withTrashed()
             ->whereHas('roles', fn ($query) => $query->where('name', 'journalist'))
             ->with(['roles', 'articles'])
@@ -37,7 +38,7 @@ class JournalistController extends Controller
 
     public function store(Request $request, EditorialAccessProvisioner $provisioner): JsonResponse
     {
-        $this->authorizeChief($request);
+        $this->authorizeAdmin($request);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
@@ -66,7 +67,7 @@ class JournalistController extends Controller
 
     public function show(Request $request, int $journalist): JsonResponse
     {
-        $this->authorizeChief($request);
+        $this->authorizeAdmin($request);
         $user = User::withTrashed()->with(['roles', 'articles'])->findOrFail($journalist);
         abort_unless($user->roles()->where('name', 'journalist')->exists(), 404);
 
@@ -75,10 +76,10 @@ class JournalistController extends Controller
 
     public function update(Request $request, int $journalist): JsonResponse
     {
-        $this->authorizeChief($request);
+        $this->authorizeAdmin($request);
         $user = User::withTrashed()->findOrFail($journalist);
         abort_unless($user->roles()->where('name', 'journalist')->exists(), 404);
-        $this->protectChief($user);
+        $this->protectAdmin($user);
         $data = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'email' => ['sometimes', 'email', 'max:255', 'unique:users,email,'.$user->id],
@@ -109,10 +110,10 @@ class JournalistController extends Controller
 
     public function deactivate(Request $request, int $journalist): JsonResponse
     {
-        $this->authorizeChief($request);
+        $this->authorizeAdmin($request);
         $user = User::findOrFail($journalist);
         abort_unless($user->roles()->where('name', 'journalist')->exists(), 404);
-        $this->protectChief($user);
+        $this->protectAdmin($user);
         $user = DB::transaction(function () use ($user, $request): User {
             $oldValues = $user->only(['is_active']);
             $user->update(['is_active' => false]);
@@ -134,10 +135,10 @@ class JournalistController extends Controller
 
     public function reactivate(Request $request, int $journalist): JsonResponse
     {
-        $this->authorizeChief($request);
+        $this->authorizeAdmin($request);
         $user = User::withTrashed()->findOrFail($journalist);
         abort_unless($user->roles()->where('name', 'journalist')->exists(), 404);
-        $this->protectChief($user);
+        $this->protectAdmin($user);
         $user = DB::transaction(function () use ($user, $request): User {
             $oldValues = [
                 'is_active' => $user->is_active,
@@ -169,10 +170,10 @@ class JournalistController extends Controller
 
     public function remove(Request $request, int $journalist): JsonResponse
     {
-        $this->authorizeChief($request);
+        $this->authorizeAdmin($request);
         $user = User::findOrFail($journalist);
         abort_unless($user->roles()->where('name', 'journalist')->exists(), 404);
-        $this->protectChief($user);
+        $this->protectAdmin($user);
         DB::transaction(function () use ($user, $request): void {
             $oldValues = [
                 'is_active' => $user->is_active,

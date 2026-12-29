@@ -3,7 +3,69 @@
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 
+@font-face {
+    font-family: 'Tajawal';
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url('../../assets/fonts/Tajawal-Regular.ttf') format('truetype');
+}
+
+@font-face {
+    font-family: 'Tajawal';
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url('../../assets/fonts/Tajawal-Bold.ttf') format('truetype');
+}
+
 @theme {
     --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+.public-home {
+    font-family: 'Tajawal', ui-sans-serif, system-ui, sans-serif;
+}
+
+.article-content :where(p, h2, h3, h4, blockquote, ul, ol, table, figure, video, iframe) {
+    margin-block: 1rem;
+}
+
+.article-content h2,
+.article-content h3,
+.article-content h4 {
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+.article-content h2 {
+    font-size: 1.5rem;
+}
+
+.article-content h3 {
+    font-size: 1.25rem;
+}
+
+.article-content blockquote {
+    border-inline-start: 4px solid #1d4ed8;
+    padding-inline-start: 1rem;
+    color: #475569;
+}
+
+.article-content table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.article-content th,
+.article-content td {
+    border: 1px solid #cbd5e1;
+    padding: 0.5rem;
+}
+
+.article-content img,
+.article-content video,
+.article-content iframe {
+    max-width: 100%;
 }

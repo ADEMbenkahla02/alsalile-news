@@ -5,14 +5,17 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PublicArticleResource;
 use App\Models\Article;
+use App\Services\ArticleDataValidator;
+use App\Services\ArticleEditor;
+use App\Services\ArticleReviewService;
 use App\Services\AuditLogger;
+use App\Services\PublicArticleCacheInvalidator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class ArticleController extends Controller
@@ -22,7 +25,7 @@ class ArticleController extends Controller
         Cache::add('articles:cache-version', 1);
         $version = Cache::get('articles:cache-version');
         $cacheKey = 'articles:index:'.$version.':'.md5($request->fullUrl());
-        $articles = Cache::remember($cacheKey, now()->addMinutes(5), fn () => Article::query()->where('status', 'published')->with(['section', 'author'])->when($request->query('section'), fn ($q, $slug) => $q->whereHas('section', fn ($s) => $s->where('slug', $slug)))->latest('published_at')->paginate(15));
+        $articles = Cache::remember($cacheKey, now()->addMinutes(5), fn () => Article::query()->where('status', 'published')->with(['section', 'author', 'media'])->when($request->query('section'), fn ($q, $slug) => $q->whereHas('section', fn ($s) => $s->where('slug', $slug)))->latest('published_at')->paginate(15));
 
         return PublicArticleResource::collection($articles);
     }
@@ -33,7 +36,14 @@ class ArticleController extends Controller
 
         Cache::add('articles:cache-version', 1);
         $version = Cache::get('articles:cache-version');
-        $data = Cache::remember('articles:show:'.$version.':'.$article->id, now()->addMinutes(5), fn () => $article->load(['section', 'category', 'author', 'tags', 'media']));
+        $data = Cache::remember('articles:show:'.$version.':'.$article->id, now()->addMinutes(5), fn () => $article->load([
+            'section',
+            'category',
+            'author',
+            'tags',
+            'media',
+            'relatedArticles' => fn ($query) => $query->where('status', 'published')->with(['section', 'author']),
+        ]));
 
         return new PublicArticleResource($data);
     }
@@ -99,29 +109,30 @@ class ArticleController extends Controller
     {
         abort_unless($request->user()->can('view', $article), 403);
 
-        return response()->json(['data' => $article->load(['section', 'category', 'author', 'tags', 'media'])]);
+        $article->load([
+            'section',
+            'category',
+            'author',
+            'tags',
+            'media',
+            'versions' => fn ($query) => $query->orderByDesc('version_number'),
+            'relatedArticles' => function ($query) use ($request): void {
+                if (! $request->user()->isEditorInChief()) {
+                    $query->where(fn ($related) => $related
+                        ->where('status', 'published')
+                        ->orWhere('author_id', $request->user()->id));
+                }
+            },
+        ]);
+
+        return response()->json(['data' => $article]);
     }
 
     public function store(Request $request): JsonResponse
     {
         abort_unless($request->user()->can('create', Article::class), 403);
-        $data = $request->validate(['section_id' => ['required', 'exists:sections,id'], 'category_id' => ['nullable', 'exists:categories,id'], 'locale' => ['required', 'in:ar,fr,en'], 'title' => ['required', 'string', 'max:255'], 'subtitle' => ['nullable', 'string', 'max:255'], 'summary' => ['nullable', 'string'], 'content' => ['required', 'string'], 'sources' => ['nullable', 'array']]);
-        $data['author_id'] = $request->user()->id;
-        $data['slug'] = Str::slug($data['title']).'-'.Str::lower(Str::random(8));
-        $data['status'] = 'draft';
-        $article = DB::transaction(function () use ($data, $request): Article {
-            $article = Article::create($data);
-            app(AuditLogger::class)->log(
-                'article.created',
-                $article,
-                ['title' => $article->title],
-                null,
-                ['author_id' => $article->author_id, 'status' => $article->status],
-                $request,
-            );
-
-            return $article;
-        });
+        $data = app(ArticleDataValidator::class)->validate($request, $request->user());
+        $article = app(ArticleEditor::class)->create($data, $request->user(), $request);
 
         return response()->json(['data' => $article], 201);
     }
@@ -129,27 +140,9 @@ class ArticleController extends Controller
     public function update(Request $request, Article $article): JsonResponse
     {
         abort_unless($request->user()->can('update', $article), 403);
-        $data = $request->validate(['title' => ['sometimes', 'string', 'max:255'], 'subtitle' => ['nullable', 'string', 'max:255'], 'summary' => ['nullable', 'string'], 'content' => ['sometimes', 'string'], 'section_id' => ['sometimes', 'exists:sections,id'], 'category_id' => ['nullable', 'exists:categories,id']]);
-        $article = DB::transaction(function () use ($article, $data, $request): Article {
-            $article = Article::query()->lockForUpdate()->findOrFail($article->id);
-            abort_unless($request->user()->can('update', $article), 403);
-            $oldValues = $article->only([...array_keys($data), 'status']);
-            $article->update($data);
-            $changedFields = array_intersect([...array_keys($data), 'status'], array_keys($article->getChanges()));
-            app(AuditLogger::class)->log(
-                'article.updated',
-                $article,
-                null,
-                array_intersect_key($oldValues, array_flip($changedFields)),
-                $article->only($changedFields),
-                $request,
-            );
+        $data = app(ArticleDataValidator::class)->validate($request, $request->user(), $article);
 
-            return $article;
-        });
-        $this->invalidateArticleCache();
-
-        return response()->json(['data' => $article->refresh()]);
+        return response()->json(['data' => app(ArticleEditor::class)->update($article, $data, $request->user(), $request)]);
     }
 
     public function destroy(Request $request, Article $article): JsonResponse
@@ -167,7 +160,7 @@ class ArticleController extends Controller
                 $request,
             );
         });
-        $this->invalidateArticleCache();
+        app(PublicArticleCacheInvalidator::class)->invalidate();
 
         return response()->json([], 204);
     }
@@ -186,64 +179,25 @@ class ArticleController extends Controller
         return response()->json(['data' => $article]);
     }
 
-    public function approve(Request $request, Article $article): JsonResponse
+    public function approve(Request $request, Article $article, ArticleReviewService $reviewService): JsonResponse
     {
-        abort_unless($request->user()->can('review', Article::class), 403);
-        $article = DB::transaction(function () use ($article, $request): Article {
-            $article = Article::query()->lockForUpdate()->findOrFail($article->id);
-            $oldValues = ['status' => $article->status];
-            abort_if($article->status === 'published', 422, 'Published articles cannot be approved again.');
-            $article->approved_content_hash = $article->publicationContentHash();
-            $article->status = 'approved';
-            $article->save();
-            app(AuditLogger::class)->log('article.approved', $article, null, $oldValues, ['status' => $article->status], $request);
-
-            return $article;
-        });
+        $article = $reviewService->approve($article, $request->user(), $request);
 
         return response()->json(['data' => $article]);
     }
 
-    public function reject(Request $request, Article $article): JsonResponse
+    public function reject(Request $request, Article $article, ArticleReviewService $reviewService): JsonResponse
     {
-        abort_unless($request->user()->can('review', Article::class), 403);
-        $request->validate(['reason' => ['required', 'string', 'max:2000']]);
-        $article = DB::transaction(function () use ($article, $request): Article {
-            $oldValues = ['status' => $article->status];
-            $article->update(['status' => 'rejected']);
-            app(AuditLogger::class)->log(
-                'article.rejected',
-                $article,
-                ['reason' => $request->string('reason')->toString()],
-                $oldValues,
-                ['status' => $article->status],
-                $request,
-            );
-
-            return $article;
-        });
+        $data = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
+        $article = $reviewService->reject($article, $request->user(), $data['reason'], $request);
 
         return response()->json(['data' => $article]);
     }
 
-    public function requestCorrections(Request $request, Article $article): JsonResponse
+    public function requestCorrections(Request $request, Article $article, ArticleReviewService $reviewService): JsonResponse
     {
-        abort_unless($request->user()->can('review', Article::class), 403);
-        $request->validate(['reason' => ['required', 'string', 'max:2000']]);
-        $article = DB::transaction(function () use ($article, $request): Article {
-            $oldValues = ['status' => $article->status];
-            $article->update(['status' => 'corrections_requested']);
-            app(AuditLogger::class)->log(
-                'article.corrections_requested',
-                $article,
-                ['reason' => $request->string('reason')->toString()],
-                $oldValues,
-                ['status' => $article->status],
-                $request,
-            );
-
-            return $article;
-        });
+        $data = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
+        $article = $reviewService->requestCorrections($article, $request->user(), $data['reason'], $request);
 
         return response()->json(['data' => $article]);
     }
@@ -274,14 +228,8 @@ class ArticleController extends Controller
             abort(403);
         }
         $article->refresh();
-        $this->invalidateArticleCache();
+        app(PublicArticleCacheInvalidator::class)->invalidate();
 
         return response()->json(['data' => $article]);
-    }
-
-    private function invalidateArticleCache(): void
-    {
-        Cache::add('articles:cache-version', 1);
-        Cache::increment('articles:cache-version');
     }
 }

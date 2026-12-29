@@ -22,6 +22,11 @@ class AuthController extends Controller
         if (! $user || ! Hash::check($credentials['password'], $user->password)) {
             throw ValidationException::withMessages(['email' => ['The provided credentials are incorrect.']]);
         }
+        if ($user->password_change_required) {
+            throw ValidationException::withMessages(['email' => ['Change your temporary password through the web login before using the API.']]);
+        }
+
+        $user->forceFill(['last_login_at' => now()])->save();
 
         return response()->json(['token' => $user->createToken('api')->plainTextToken, 'user' => $user], 200);
     }

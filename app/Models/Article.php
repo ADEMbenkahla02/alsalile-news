@@ -25,13 +25,18 @@ class Article extends Model
         'subtitle',
         'summary',
         'content',
+        'title_ar',
+        'byline',
         'cover_path',
         'sources',
+        'keywords',
         'seo_title',
         'seo_description',
+        'canonical_url',
+        'scheduled_at',
     ];
 
-    protected $fillable = ['author_id', 'section_id', 'category_id', 'locale', 'slug', 'title', 'subtitle', 'summary', 'content', 'cover_path', 'status', 'sources', 'seo_title', 'seo_description', 'published_at'];
+    protected $fillable = ['author_id', 'section_id', 'category_id', 'locale', 'slug', 'title', 'title_ar', 'subtitle', 'summary', 'byline', 'content', 'cover_path', 'status', 'sources', 'keywords', 'seo_title', 'seo_description', 'canonical_url', 'scheduled_at', 'published_at'];
 
     protected $hidden = ['approved_content_hash'];
 
@@ -39,7 +44,12 @@ class Article extends Model
 
     protected function casts(): array
     {
-        return ['sources' => 'array', 'published_at' => 'datetime'];
+        return [
+            'sources' => 'array',
+            'keywords' => 'array',
+            'published_at' => 'datetime',
+            'scheduled_at' => 'datetime',
+        ];
     }
 
     protected static function booted(): void
@@ -65,8 +75,12 @@ class Article extends Model
 
                 $article->approved_content_hash = null;
 
-                if (in_array($article->getRawOriginal('status'), ['submitted', 'approved', 'rejected'], true)) {
+                if (in_array($article->getRawOriginal('status'), ['submitted', 'approved', 'rejected', 'published'], true)) {
                     $article->status = 'submitted';
+                }
+
+                if ($article->getRawOriginal('status') === 'published') {
+                    $article->published_at = null;
                 }
             }
 
@@ -131,6 +145,11 @@ class Article extends Model
             ->pluck('media.id')
             ->map(static fn ($id): int => (int) $id)
             ->all();
+        $content['related_article_ids'] = $this->relatedArticles()
+            ->orderBy('articles.id')
+            ->pluck('articles.id')
+            ->map(static fn ($id): int => (int) $id)
+            ->all();
 
         return hash('sha256', json_encode($content, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
@@ -141,6 +160,19 @@ class Article extends Model
 
         return is_string($approvedContentHash) &&
             hash_equals($approvedContentHash, $this->publicationContentHash());
+    }
+
+    public function statusLabel(): string
+    {
+        return match ($this->status) {
+            'draft' => 'Brouillon',
+            'submitted' => 'Soumis à la relecture',
+            'approved' => 'Approuvé',
+            'rejected' => 'Rejeté',
+            'corrections_requested' => 'Corrections demandées',
+            'published' => 'Publié',
+            default => $this->status,
+        };
     }
 
     public function author(): BelongsTo
@@ -171,5 +203,11 @@ class Article extends Model
     public function media(): BelongsToMany
     {
         return $this->belongsToMany(Media::class)->withPivot('sort_order');
+    }
+
+    public function relatedArticles(): BelongsToMany
+    {
+        return $this->belongsToMany(self::class, 'article_related', 'article_id', 'related_article_id')
+            ->withPivot('sort_order');
     }
 }

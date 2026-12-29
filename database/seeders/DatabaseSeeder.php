@@ -17,7 +17,10 @@ class DatabaseSeeder extends Seeder
     {
         // User::factory(10)->create();
 
-        $this->call(EditorialAccessSeeder::class);
+        $this->call([
+            EditorialAccessSeeder::class,
+            EditorialCatalogSeeder::class,
+        ]);
 
         User::factory()->create([
             'name' => 'Test User',

@@ -1,6 +1,7 @@
 *.log
 .DS_Store
 .env
+.env.editorial-demo
 .env.backup
 .env.production
 .phpactor.json
@@ -17,6 +18,8 @@
 /public/build
 /public/fonts-manifest.dev.json
 /public/hot
+/public/hot-editorial-demo
+/public/editorial-demo-storage
 /public/storage
 /storage/*.key
 /storage/pail
@@ -34,6 +37,8 @@ Thumbs.db
 
 # Laravel runtime files
 /storage/logs/*
+/storage/app/editorial-demo/
+/storage/framework/editorial-demo/
 /storage/framework/cache/*
 /storage/framework/sessions/*
 /storage/framework/views/*

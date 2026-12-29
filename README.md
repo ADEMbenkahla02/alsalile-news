@@ -28,6 +28,16 @@ php artisan serve
 
 Open `http://127.0.0.1:8000`. Never commit `.env`; it is ignored by Git. Do not use `migrate:fresh` on a database containing data.
 
+### XAMPP editorial demo
+
+For the isolated MySQL/MariaDB editorial environment, start Apache and MySQL in XAMPP, then run:
+
+```powershell
+php artisan serve --env=editorial-demo --host=127.0.0.1 --port=8001
+```
+
+Open `http://127.0.0.1:8001` for the public Arabic RTL news homepage, `http://127.0.0.1:8001/redacteur/connect` for the protected editorial workspace, or `http://127.0.0.1:8001/admin/connect` for the administrator account panel. The public homepage only lists published articles; drafts and review previews remain private. Setup details and the database safety boundary are documented in [the MySQL editorial demo guide](docs/architecture/guide-mysql-editorial-demo.md).
+
 ## Development services
 
 Run the database queue worker in a separate terminal with `php artisan queue:work`. Local public media is stored under `storage/app/public` and exposed through `public/storage`. Configure `FILESYSTEM_DISK`, `QUEUE_CONNECTION`, `CACHE_STORE` and `LOG_*` in `.env`; never place provider secrets in source control.

@@ -1,20 +1,25 @@
 # Matrice des droits - Tâche 03
 
-| Fonctionnalité | Visiteur public | Journaliste | Rédacteur en chef |
+| Fonctionnalité | Visiteur public | Journaliste | Rédacteur en chef | Administrateur |
 |---|---|---|---|
 | Consulter les articles publiés | Autorisé | Autorisé | Autorisé |
-| Accéder à la rédaction | Refusé | Autorisé | Autorisé |
-| Créer un article | Refusé | Autorisé | Autorisé |
-| Modifier son propre article | Refusé | Autorisé selon statut et permission; pas après approbation | Autorisé |
-| Modifier l'article d'un autre journaliste | Refusé | Refusé | Autorisé |
-| Consulter l'article d'un autre journaliste | Refusé | Refusé | Autorisé |
-| Supprimer l'article d'un autre journaliste | Refusé | Refusé | Autorisé |
-| Publier directement | Refusé | Refusé sans délégation active | Autorisé sans délégation, après approbation courante |
-| Publier avec délégation active | Refusé | Autorisé si auteur, actif et dans le périmètre | Autorisé |
-| Approuver, rejeter ou demander des corrections | Refusé | Refusé | Autorisé |
-| Gérer les journalistes | Refusé | Refusé | Autorisé |
-| Gérer les délégations | Refusé | Refusé | Autorisé |
-| Consulter les journaux d'audit | Refusé | Refusé | Autorisé |
+| Accéder à la rédaction | Refusé | Autorisé | Autorisé | Refusé |
+| Créer un article | Refusé | Autorisé | Autorisé | Refusé |
+| Modifier son propre article | Refusé | Autorisé selon statut et permission; pas après approbation | Autorisé | Refusé |
+| Modifier l'article d'un autre journaliste | Refusé | Refusé | Autorisé | Refusé |
+| Consulter l'article d'un autre journaliste | Refusé | Refusé | Autorisé | Refusé |
+| Supprimer l'article d'un autre journaliste | Refusé | Refusé | Autorisé | Refusé |
+| Publier directement | Refusé | Refusé sans délégation active | Autorisé sans délégation, après approbation courante | Refusé |
+| Publier avec délégation active | Refusé | Autorisé si auteur, actif et dans le périmètre | Autorisé | Refusé |
+| Approuver, rejeter ou demander des corrections | Refusé | Refusé | Autorisé | Refusé |
+| Gérer les comptes journalistes et rédacteurs en chef | Refusé | Refusé | Refusé | Autorisé |
+| Gérer les délégations | Refusé | Refusé | Autorisé | Refusé |
+| Consulter les journaux d'audit | Refusé | Refusé | Autorisé | Refusé |
+| Gérer les rubriques et sous-rubriques | Refusé | Refusé | Autorisé avec `catalog.manage` | Refusé |
+| Téléverser des médias | Refusé | Autorisé avec `media.create` | Autorisé | Refusé |
+| Modifier les métadonnées de ses médias | Refusé | Autorisé avec `media.update` | Autorisé | Refusé |
+| Consulter/restaurer les versions de son article | Refusé | Autorisé selon l'accès/mise à jour de l'article | Autorisé | Refusé |
+| Gérer les rubriques éditoriales et publier des articles | Refusé | Refusé | Autorisé selon les permissions T03/T04 | Refusé |
 
 ## Précisions
 
@@ -26,7 +31,11 @@
 - Une approbation est liée à une empreinte de la version éditoriale. Toute modification de contenu invalide l'empreinte; un article soumis, approuvé ou rejeté modifié repasse à `submitted` et doit être approuvé de nouveau. La publication compare l'empreinte actuelle avec celle de la dernière approbation.
 - Les réponses publiques des articles exposent uniquement l'identifiant public de signature et le nom de l'auteur, jamais son e-mail ou l'état interne de son compte.
 - Seul le rédacteur en chef peut approuver, rejeter ou demander des corrections.
-- Le journaliste reçoit `articles.create`, `articles.update` et `articles.submit`, en plus des permissions médias existantes. Il ne reçoit pas les permissions d'administration, de revue ou de publication.
+- L'administrateur principal est le seul rôle autorisé à créer, modifier, désactiver, réactiver ou réinitialiser les comptes éditoriaux. Il ne dispose pas des permissions de revue, de publication ou de gestion du catalogue.
+- Les connexions utilisent des guards de session distincts (`admin` et `web`) et une connexion réussie déconnecte l'autre guard. Les comptes temporaires doivent changer leur mot de passe avant d'accéder aux espaces web ou à l'API.
+- Le journaliste reçoit `articles.create`, `articles.update`, `articles.submit` et les permissions `media.read`, `media.create`, `media.update`. Il ne reçoit pas `catalog.manage`, ni les permissions de revue ou de publication.
+- Le rédacteur en chef conserve `articles.review`, `articles.publish`, `delegations.manage`, `audit.view` et `catalog.manage`; il ne reçoit pas `journalists.manage` ni `users.manage`.
+- Le rôle `admin` reçoit `journalists.manage` et `users.manage`, sans permission éditoriale de contenu.
 - Un compte désactivé ou retiré est immédiatement refusé par le middleware Sanctum et ne peut pas ouvrir une nouvelle session.
 - Le retrait utilise un soft delete: les articles et leurs relations d'auteur restent disponibles avec la signature historique.
 - Les journaux sont append-only par le modèle, son query builder Eloquent et les triggers de base de données; un administrateur capable de modifier le schéma peut neutraliser les triggers.

@@ -14,7 +14,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password', 'is_active', 'removed_at'])]
+#[Fillable(['name', 'email', 'password', 'is_active', 'removed_at', 'last_login_at', 'password_change_required'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -56,6 +56,11 @@ class User extends Authenticatable
         return $this->roles()->where('name', 'journalist')->exists();
     }
 
+    public function isAdmin(): bool
+    {
+        return $this->roles()->where('name', 'admin')->exists();
+    }
+
     public function publicationDelegations(): HasMany
     {
         return $this->hasMany(PublicationDelegation::class, 'journalist_id');
@@ -73,6 +78,8 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_active' => 'boolean',
             'removed_at' => 'datetime',
+            'last_login_at' => 'datetime',
+            'password_change_required' => 'boolean',
         ];
     }
 }

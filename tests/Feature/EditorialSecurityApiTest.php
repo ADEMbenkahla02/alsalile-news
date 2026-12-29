@@ -44,6 +44,15 @@ class EditorialSecurityApiTest extends TestCase
         return $user;
     }
 
+    private function createAdmin(): User
+    {
+        $user = User::factory()->create();
+        $role = app(EditorialAccessProvisioner::class)->provisionAdminRole();
+        $user->roles()->attach($role);
+
+        return $user;
+    }
+
     private function approveArticle(User $chief, Article $article): Article
     {
         Sanctum::actingAs($chief);
@@ -69,9 +78,9 @@ class EditorialSecurityApiTest extends TestCase
         return Section::create(['slug' => $slug, 'name' => ['en' => 'Security']]);
     }
 
-    public function test_editor_can_manage_journalists_and_removed_user_keeps_articles(): void
+    public function test_administrator_can_manage_journalists_and_removed_user_keeps_articles(): void
     {
-        $chief = $this->createChief();
+        $admin = $this->createAdmin();
         $journalist = $this->createJournalist();
         $section = $this->section();
         $article = Article::create([
@@ -83,7 +92,7 @@ class EditorialSecurityApiTest extends TestCase
             'content' => 'Body',
             'status' => 'draft',
         ]);
-        Sanctum::actingAs($chief);
+        Sanctum::actingAs($admin);
 
         $this->postJson('/api/v1/journalists', [
             'name' => 'New Reporter',
@@ -100,6 +109,21 @@ class EditorialSecurityApiTest extends TestCase
         $this->assertNotNull(User::withTrashed()->find($journalist->id));
         $this->assertSame($journalist->id, $article->fresh()->author_id);
         $this->assertSame('Renamed Reporter', $article->fresh()->author->name);
+    }
+
+    public function test_editor_in_chief_can_no_longer_manage_user_accounts(): void
+    {
+        $editor = $this->createChief();
+        $journalist = $this->createJournalist();
+        Sanctum::actingAs($editor);
+
+        $this->getJson('/api/v1/journalists')->assertForbidden();
+        $this->postJson('/api/v1/journalists', [
+            'name' => 'Unauthorized',
+            'email' => 'unauthorized-editor@example.com',
+            'password' => 'password123',
+        ])->assertForbidden();
+        $this->assertDatabaseHas('users', ['id' => $journalist->id]);
     }
 
     public function test_journalist_cannot_manage_accounts_or_another_users_article(): void
@@ -376,7 +400,7 @@ class EditorialSecurityApiTest extends TestCase
 
     public function test_deactivated_user_cannot_login_or_use_old_token(): void
     {
-        $chief = $this->createChief();
+        $admin = $this->createAdmin();
         $journalist = $this->createJournalist();
         $journalist->update(['password' => 'password123']);
 
@@ -386,7 +410,7 @@ class EditorialSecurityApiTest extends TestCase
         ])->assertOk();
         $token = $login->json('token');
 
-        Sanctum::actingAs($chief);
+        Sanctum::actingAs($admin);
         $this->postJson('/api/v1/journalists/'.$journalist->id.'/deactivate')->assertOk();
 
         $this->app['auth']->forgetGuards();
@@ -399,7 +423,7 @@ class EditorialSecurityApiTest extends TestCase
 
     public function test_removed_user_cannot_reuse_old_token_and_historical_signature_remains(): void
     {
-        $chief = $this->createChief();
+        $admin = $this->createAdmin();
         $journalist = $this->createJournalist();
         $article = Article::create([
             'author_id' => $journalist->id,
@@ -416,7 +440,7 @@ class EditorialSecurityApiTest extends TestCase
             'password' => 'password123',
         ])->assertOk()->json('token');
 
-        Sanctum::actingAs($chief);
+        Sanctum::actingAs($admin);
         $this->deleteJson('/api/v1/journalists/'.$journalist->id)->assertNoContent();
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->getJson('/api/v1/auth/me')->assertUnauthorized();
@@ -428,17 +452,19 @@ class EditorialSecurityApiTest extends TestCase
     public function test_audit_logs_are_readable_only_by_editor_and_immutable(): void
     {
         $chief = $this->createChief();
+        $admin = $this->createAdmin();
         $journalist = $this->createJournalist();
         Sanctum::actingAs($journalist);
         $this->getJson('/api/v1/audit-logs')->assertForbidden();
 
-        Sanctum::actingAs($chief);
+        Sanctum::actingAs($admin);
         $this->postJson('/api/v1/journalists', [
             'name' => 'Audited Reporter',
             'email' => 'audited@example.com',
             'password' => 'password123',
         ])->assertCreated();
 
+        Sanctum::actingAs($chief);
         $this->getJson('/api/v1/audit-logs')->assertOk();
         $log = AuditLog::where('action', 'journalist.created')->firstOrFail();
         $this->assertNotNull($log->actor_id);
@@ -451,7 +477,8 @@ class EditorialSecurityApiTest extends TestCase
     public function test_journalist_created_by_api_receives_only_base_permissions_and_can_create_articles(): void
     {
         $chief = $this->createChief();
-        Sanctum::actingAs($chief);
+        $admin = $this->createAdmin();
+        Sanctum::actingAs($admin);
 
         $response = $this->postJson('/api/v1/journalists', [
             'name' => 'Provisioned Reporter',
@@ -466,6 +493,7 @@ class EditorialSecurityApiTest extends TestCase
             'articles.update',
             'media.create',
             'media.read',
+            'media.update',
         ], $permissions);
 
         Sanctum::actingAs($journalist);
@@ -973,7 +1001,8 @@ class EditorialSecurityApiTest extends TestCase
     public function test_editor_in_chief_accounts_cannot_be_deactivated_removed_or_modified_as_journalists(): void
     {
         $chief = $this->createChief();
-        Sanctum::actingAs($chief);
+        $admin = $this->createAdmin();
+        Sanctum::actingAs($admin);
 
         $this->postJson('/api/v1/journalists/'.$chief->id.'/deactivate')->assertNotFound();
         $this->deleteJson('/api/v1/journalists/'.$chief->id)->assertNotFound();
@@ -1132,10 +1161,14 @@ class EditorialSecurityApiTest extends TestCase
 
         $journalistRole = Role::with('permissions')->where('name', 'journalist')->firstOrFail();
         $this->assertSame(
-            ['articles.create', 'articles.submit', 'articles.update', 'media.create', 'media.read'],
+            ['articles.create', 'articles.submit', 'articles.update', 'media.create', 'media.read', 'media.update'],
             $journalistRole->permissions->pluck('name')->sort()->values()->all(),
         );
         $this->assertTrue(Role::where('name', 'editor-in-chief')->exists());
+        $this->assertTrue(Role::where('name', 'admin')->exists());
+        $this->assertFalse(
+            Role::query()->where('name', 'editor-in-chief')->firstOrFail()->permissions()->where('name', 'journalists.manage')->exists(),
+        );
     }
 
     public function test_editorial_seeder_is_repeatable_and_preserves_custom_permissions_and_business_data(): void

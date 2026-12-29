@@ -47,6 +47,22 @@ return [
             'report' => false,
         ],
 
+        'editorial-demo' => [
+            'driver' => 'local',
+            'root' => storage_path('app/editorial-demo/public'),
+            'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/editorial-demo-storage',
+            'visibility' => 'public',
+            'throw' => false,
+            'report' => false,
+        ],
+
+        'editorial-private' => [
+            'driver' => 'local',
+            'root' => storage_path('app/'.env('APP_ENV', 'production').'/editorial-media'),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
@@ -59,8 +75,9 @@ return [
             'throw' => false,
             'report' => false,
         ],
-
     ],
+
+    'media_disk' => env('EDITORIAL_MEDIA_DISK', 'editorial-private'),
 
     /*
     |--------------------------------------------------------------------------
@@ -75,6 +92,7 @@ return [
 
     'links' => [
         public_path('storage') => storage_path('app/public'),
+        public_path('editorial-demo-storage') => storage_path('app/editorial-demo/public'),
     ],
 
 ];

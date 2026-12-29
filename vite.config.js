@@ -3,9 +3,10 @@ import laravel from 'laravel-vite-plugin';
 import { bunny } from 'laravel-vite-plugin/fonts';
 import tailwindcss from '@tailwindcss/vite';
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
     plugins: [
         laravel({
+            hotFile: mode === 'editorial-demo' ? 'public/hot-editorial-demo' : 'public/hot',
             input: ['resources/css/app.css', 'resources/js/app.js'],
             refresh: true,
             fonts: [
@@ -21,4 +22,4 @@ export default defineConfig({
             ignored: ['**/storage/framework/views/**'],
         },
     },
-});
+}));

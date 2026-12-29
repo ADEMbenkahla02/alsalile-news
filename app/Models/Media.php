@@ -11,7 +11,7 @@ class Media extends Model
 {
     use SoftDeletes;
 
-    protected $fillable = ['uploaded_by', 'disk', 'path', 'original_name', 'mime_type', 'size_bytes', 'width', 'height', 'alt_text', 'caption'];
+    protected $fillable = ['uploaded_by', 'disk', 'path', 'original_name', 'mime_type', 'size_bytes', 'width', 'height', 'alt_text', 'caption', 'credit', 'webp_path', 'avif_path'];
 
     public function uploader(): BelongsTo
     {

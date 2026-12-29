@@ -13,6 +13,7 @@ class EditorialAccessProvisioner
         'articles.submit',
         'media.read',
         'media.create',
+        'media.update',
     ];
 
     private const RESTRICTED_JOURNALIST_PERMISSIONS = [
@@ -23,6 +24,11 @@ class EditorialAccessProvisioner
         'audit.view',
     ];
 
+    private const ADMIN_PERMISSIONS = [
+        'journalists.manage',
+        'users.manage',
+    ];
+
     private const EDITOR_PERMISSIONS = [
         'articles.create',
         'articles.update',
@@ -30,17 +36,19 @@ class EditorialAccessProvisioner
         'articles.submit',
         'articles.publish',
         'articles.review',
-        'journalists.manage',
         'delegations.manage',
         'audit.view',
+        'catalog.manage',
         'media.read',
         'media.create',
+        'media.update',
     ];
 
     public function provision(): void
     {
         $this->provisionJournalistRole();
         $this->provisionEditorInChiefRole();
+        $this->provisionAdminRole();
     }
 
     public function provisionJournalistRole(): Role
@@ -71,6 +79,25 @@ class EditorialAccessProvisioner
         );
 
         $this->attachPermissions($role, self::EDITOR_PERMISSIONS);
+        $journalistManagementPermission = Permission::query()
+            ->where('name', 'journalists.manage')
+            ->value('id');
+
+        if ($journalistManagementPermission !== null) {
+            $role->permissions()->detach($journalistManagementPermission);
+        }
+
+        return $role;
+    }
+
+    public function provisionAdminRole(): Role
+    {
+        $role = Role::firstOrCreate(
+            ['name' => 'admin'],
+            ['label' => 'Administrateur', 'description' => 'Principal account administrator'],
+        );
+
+        $this->attachPermissions($role, self::ADMIN_PERMISSIONS);
 
         return $role;
     }

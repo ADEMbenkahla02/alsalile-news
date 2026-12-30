@@ -39,7 +39,7 @@ php artisan admin:bootstrap --env=editorial-demo
 php artisan storage:link --env=editorial-demo
 ```
 
-Le seeder peut être relancé sans créer de comptes ou de rubriques en double. `admin:bootstrap` demande le nom, l'adresse e-mail et un mot de passe fort sans afficher ce dernier; il refuse l'environnement ou la base non dédiée, une adresse déjà utilisée et toute seconde création d'administrateur. Pour réinitialiser le mot de passe d'un compte existant, passer par le panneau admin. `storage:link` crée le lien `public/editorial-demo-storage` vers le répertoire média de démonstration; il ne faut pas utiliser `--force`. Ne pas utiliser `migrate:fresh`, `db:wipe`, un rollback ni `DatabaseSeeder` pour préparer cette démo.
+Le seeder peut être relancé sans créer de comptes ou de rubriques en double. `admin:bootstrap` demande le nom, l'adresse e-mail et un mot de passe d'au moins 6 caractères (avec majuscule, minuscule, chiffre et symbole) sans afficher ce dernier; il refuse l'environnement ou la base non dédiée, une adresse déjà utilisée et toute seconde création d'administrateur. Les mots de passe temporaires créés ou réinitialisés dans le panneau utilisateur conservent leurs propres règles plus strictes. Pour réinitialiser le mot de passe d'un compte existant, passer par le panneau admin. `storage:link` crée le lien `public/editorial-demo-storage` vers le répertoire média de démonstration; il ne faut pas utiliser `--force`. Ne pas utiliser `migrate:fresh`, `db:wipe`, un rollback ni `DatabaseSeeder` pour préparer cette démo.
 
 ## Démarrage
 

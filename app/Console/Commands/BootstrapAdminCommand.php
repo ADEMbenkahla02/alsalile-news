@@ -46,11 +46,11 @@ class BootstrapAdminCommand extends Command
             return self::FAILURE;
         }
 
-        $password = $this->secret('Mot de passe administrateur (16 caractères ou plus)');
+        $password = $this->secret('Mot de passe administrateur (6 caractères ou plus)');
         $confirmation = $this->secret('Confirmer le mot de passe');
         $passwordValidation = Validator::make(
             ['password' => $password],
-            ['password' => ['required', Password::min(16)->mixedCase()->numbers()->symbols()]],
+            ['password' => ['required', Password::min(6)->mixedCase()->numbers()->symbols()]],
         );
 
         if (

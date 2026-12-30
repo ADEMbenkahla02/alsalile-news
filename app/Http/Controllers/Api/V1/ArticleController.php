@@ -25,14 +25,14 @@ class ArticleController extends Controller
         Cache::add('articles:cache-version', 1);
         $version = Cache::get('articles:cache-version');
         $cacheKey = 'articles:index:'.$version.':'.md5($request->fullUrl());
-        $articles = Cache::remember($cacheKey, now()->addMinutes(5), fn () => Article::query()->where('status', 'published')->with(['section', 'author', 'media'])->when($request->query('section'), fn ($q, $slug) => $q->whereHas('section', fn ($s) => $s->where('slug', $slug)))->latest('published_at')->paginate(15));
+        $articles = Cache::remember($cacheKey, now()->addMinutes(5), fn () => Article::query()->where('status', 'published')->whereNotNull('published_at')->where('published_at', '<=', now())->with(['section', 'author', 'media'])->when($request->query('section'), fn ($q, $slug) => $q->whereHas('section', fn ($s) => $s->where('slug', $slug)))->latest('published_at')->paginate(15));
 
         return PublicArticleResource::collection($articles);
     }
 
     public function show(Article $article): PublicArticleResource
     {
-        abort_unless($article->status === 'published', 404);
+        abort_unless($article->status === 'published' && $article->published_at !== null && $article->published_at->lessThanOrEqualTo(now()), 404);
 
         Cache::add('articles:cache-version', 1);
         $version = Cache::get('articles:cache-version');
@@ -42,7 +42,7 @@ class ArticleController extends Controller
             'author',
             'tags',
             'media',
-            'relatedArticles' => fn ($query) => $query->where('status', 'published')->with(['section', 'author']),
+            'relatedArticles' => fn ($query) => $query->where('status', 'published')->whereNotNull('published_at')->where('published_at', '<=', now())->with(['section', 'author']),
         ]));
 
         return new PublicArticleResource($data);
@@ -54,7 +54,7 @@ class ArticleController extends Controller
 
         $isEditorInChief = $request->user()->isEditorInChief();
         $rules = [
-            'status' => ['sometimes', 'in:draft,submitted,approved,rejected,corrections_requested,published'],
+            'status' => ['sometimes', 'in:draft,submitted,in_review,corrections_requested,approved,scheduled,published,archived,rejected'],
             'search' => ['sometimes', 'string', 'max:150'],
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
@@ -105,6 +105,29 @@ class ArticleController extends Controller
         return response()->json($articles->paginate($filters['per_page'] ?? 20));
     }
 
+    public function reviewQueue(Request $request): JsonResponse
+    {
+        abort_unless($request->user()->can('review', Article::class), 403);
+
+        $articles = Article::query()
+            ->whereIn('status', ['submitted', 'in_review'])
+            ->with(['section', 'author'])
+            ->orderByRaw("case when status = 'in_review' then 0 else 1 end")
+            ->orderBy('updated_at')
+            ->paginate(20);
+
+        return response()->json($articles);
+    }
+
+    public function history(Request $request, Article $article): JsonResponse
+    {
+        abort_unless($request->user()->can('view', $article), 403);
+
+        return response()->json([
+            'data' => $article->history()->with('actor:id,name')->paginate(50),
+        ]);
+    }
+
     public function managementShow(Request $request, Article $article): JsonResponse
     {
         abort_unless($request->user()->can('view', $article), 403);
@@ -116,6 +139,7 @@ class ArticleController extends Controller
             'tags',
             'media',
             'versions' => fn ($query) => $query->orderByDesc('version_number'),
+            'history' => fn ($query) => $query->with('actor:id,name')->limit(100),
             'relatedArticles' => function ($query) use ($request): void {
                 if (! $request->user()->isEditorInChief()) {
                     $query->where(fn ($related) => $related
@@ -165,16 +189,16 @@ class ArticleController extends Controller
         return response()->json([], 204);
     }
 
-    public function submit(Request $request, Article $article): JsonResponse
+    public function submit(Request $request, Article $article, ArticleReviewService $reviewService): JsonResponse
     {
-        abort_unless($request->user()->can('submit', $article), 403);
-        $article = DB::transaction(function () use ($article, $request): Article {
-            $oldValues = ['status' => $article->status];
-            $article->update(['status' => 'submitted']);
-            app(AuditLogger::class)->log('article.submitted', $article, null, $oldValues, ['status' => $article->status], $request);
+        $article = $reviewService->submit($article, $request->user(), $request);
 
-            return $article;
-        });
+        return response()->json(['data' => $article]);
+    }
+
+    public function startReview(Request $request, Article $article, ArticleReviewService $reviewService): JsonResponse
+    {
+        $article = $reviewService->startReview($article, $request->user(), $request);
 
         return response()->json(['data' => $article]);
     }
@@ -229,6 +253,23 @@ class ArticleController extends Controller
         }
         $article->refresh();
         app(PublicArticleCacheInvalidator::class)->invalidate();
+
+        return response()->json(['data' => $article]);
+    }
+
+    public function schedule(Request $request, Article $article, ArticleReviewService $reviewService): JsonResponse
+    {
+        $data = $request->validate([
+            'scheduled_for' => ['required', 'date_format:Y-m-d\\TH:i'],
+        ]);
+        $article = $reviewService->schedule($article, $request->user(), $data['scheduled_for'], $request);
+
+        return response()->json(['data' => $article]);
+    }
+
+    public function archive(Request $request, Article $article, ArticleReviewService $reviewService): JsonResponse
+    {
+        $article = $reviewService->archive($article, $request->user(), $request);
 
         return response()->json(['data' => $article]);
     }

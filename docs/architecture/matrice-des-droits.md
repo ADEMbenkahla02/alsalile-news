@@ -39,3 +39,12 @@
 - Un compte désactivé ou retiré est immédiatement refusé par le middleware Sanctum et ne peut pas ouvrir une nouvelle session.
 - Le retrait utilise un soft delete: les articles et leurs relations d'auteur restent disponibles avec la signature historique.
 - Les journaux sont append-only par le modèle, son query builder Eloquent et les triggers de base de données; un administrateur capable de modifier le schéma peut neutraliser les triggers.
+
+
+## Complément T05 — revue et programmation
+
+- La file et les décisions de revue sont réservées au rôle rédacteur en chef; les journalistes ne peuvent ni prendre en charge, approuver, refuser, programmer sans délégation, ni archiver.
+- Les journalistes peuvent lire l’historique et les commentaires de leurs propres articles, y compris après refus, correction, publication ou archivage. La lecture d’un article d’un autre journaliste reste refusée.
+- Une programmation utilise le droit de publication déjà défini en T03, saisit l’heure `Africa/Tunis`, et passe par le worker Laravel. Elle ne change aucune attribution de rôle ou permission T03/T04.
+- L’archivage est réservé au rédacteur en chef avec la permission existante `articles.delete`; un refus ou un article à corriger ne peut pas être publié.
+- Le public ne voit qu’un article au statut `published` dont `published_at` est atteint.

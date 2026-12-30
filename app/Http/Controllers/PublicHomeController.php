@@ -23,6 +23,8 @@ class PublicHomeController extends Controller
 
         $articles = Article::query()
             ->where('status', 'published')
+            ->whereNotNull('published_at')
+            ->where('published_at', '<=', now())
             ->with(['section', 'media'])
             ->when(
                 $selectedSection,

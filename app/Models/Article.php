@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use LogicException;
@@ -42,6 +43,12 @@ class Article extends Model
 
     private bool $publicationTransitionAuthorized = false;
 
+    private bool $scheduledTransitionAuthorized = false;
+
+    private bool $scheduledPublicationTransitionAuthorized = false;
+
+    private bool $archiveTransitionAuthorized = false;
+
     protected function casts(): array
     {
         return [
@@ -55,13 +62,18 @@ class Article extends Model
     protected static function booted(): void
     {
         static::creating(function (Article $article): void {
-            if (in_array($article->status, ['approved', 'published'], true)) {
+            if (in_array($article->status, ['approved', 'published', 'scheduled', 'archived'], true)) {
                 throw new LogicException('Articles must enter the editorial workflow before approval or publication.');
             }
         });
 
         static::updating(function (Article $article): void {
-            if ($article->isDirty(self::APPROVAL_CONTENT_ATTRIBUTES)) {
+            $isAuthorizedSchedule = $article->scheduledTransitionAuthorized &&
+                $article->isDirty('scheduled_at') &&
+                $article->status === 'scheduled' &&
+                $article->getRawOriginal('status') === 'approved';
+
+            if ($article->isDirty(self::APPROVAL_CONTENT_ATTRIBUTES) && ! $isAuthorizedSchedule) {
                 $persistedAttributes = DB::table($article->getTable())
                     ->where($article->getKeyName(), $article->getKey())
                     ->first(['status', 'approved_content_hash']);
@@ -75,7 +87,7 @@ class Article extends Model
 
                 $article->approved_content_hash = null;
 
-                if (in_array($article->getRawOriginal('status'), ['submitted', 'approved', 'rejected', 'published'], true)) {
+                if (in_array($article->getRawOriginal('status'), ['submitted', 'approved', 'rejected', 'published', 'scheduled'], true)) {
                     $article->status = 'submitted';
                 }
 
@@ -84,16 +96,38 @@ class Article extends Model
                 }
             }
 
+            if ($article->isDirty('status') && $article->status === 'published') {
+                $isImmediatePublication = $article->publicationTransitionAuthorized &&
+                    $article->getRawOriginal('status') === 'approved';
+                $isScheduledPublication = $article->scheduledPublicationTransitionAuthorized &&
+                    $article->getRawOriginal('status') === 'scheduled' &&
+                    $article->scheduled_at !== null &&
+                    $article->scheduled_at->lessThanOrEqualTo(now()) &&
+                    $article->hasCurrentApproval();
+
+                if ((! $isImmediatePublication && ! $isScheduledPublication) || ! $article->hasCurrentApproval()) {
+                    throw new LogicException('Articles can only be published from an authorized, currently approved version.');
+                }
+            }
+
             if (
                 $article->isDirty('status') &&
-                $article->status === 'published' &&
+                $article->status === 'scheduled' &&
                 (
-                    ! $article->publicationTransitionAuthorized ||
+                    ! $article->scheduledTransitionAuthorized ||
                     $article->getRawOriginal('status') !== 'approved' ||
                     ! $article->hasCurrentApproval()
                 )
             ) {
-                throw new LogicException('Articles can only be published from an authorized, currently approved version.');
+                throw new LogicException('Only an approved article with current approval can be scheduled.');
+            }
+
+            if (
+                $article->isDirty('status') &&
+                $article->status === 'archived' &&
+                (! $article->archiveTransitionAuthorized || $article->getRawOriginal('status') !== 'published')
+            ) {
+                throw new LogicException('Only a published article can be archived through the editorial workflow.');
             }
 
             if ($article->isDirty('status') && $article->status === 'approved' && ! $article->hasCurrentApproval()) {
@@ -123,6 +157,83 @@ class Article extends Model
             $this->update(['status' => 'published', 'published_at' => now()]);
         } finally {
             $this->publicationTransitionAuthorized = false;
+        }
+
+        return true;
+    }
+
+    public function scheduleFor(User $user, Carbon $scheduledAt): bool
+    {
+        if (! Gate::forUser($user)->allows('schedule', $this) ||
+            $this->status !== 'approved' ||
+            ! $this->hasCurrentApproval() ||
+            $scheduledAt->lessThanOrEqualTo(now())) {
+            return false;
+        }
+
+        $this->scheduledTransitionAuthorized = true;
+
+        try {
+            $this->scheduled_at = $scheduledAt;
+            $this->approved_content_hash = $this->publicationContentHash();
+            $this->status = 'scheduled';
+            $this->save();
+            $this->refresh();
+            $this->approved_content_hash = $this->publicationContentHash();
+            $this->save();
+        } finally {
+            $this->scheduledTransitionAuthorized = false;
+        }
+
+        return true;
+    }
+
+    public function publishWhenScheduled(): bool
+    {
+        if ($this->status !== 'scheduled' ||
+            $this->scheduled_at === null ||
+            $this->scheduled_at->greaterThan(now()) ||
+            ! $this->hasCurrentApproval()) {
+            return false;
+        }
+
+        $this->scheduledPublicationTransitionAuthorized = true;
+
+        try {
+            $this->update(['status' => 'published', 'published_at' => now()]);
+        } finally {
+            $this->scheduledPublicationTransitionAuthorized = false;
+        }
+
+        return true;
+    }
+
+    public function returnScheduledArticleToReview(): bool
+    {
+        if ($this->status !== 'scheduled' || $this->hasCurrentApproval()) {
+            return false;
+        }
+
+        $this->scheduled_at = null;
+        $this->approved_content_hash = null;
+        $this->status = 'submitted';
+        $this->save();
+
+        return true;
+    }
+
+    public function archiveFor(User $user): bool
+    {
+        if (! Gate::forUser($user)->allows('archive', $this)) {
+            return false;
+        }
+
+        $this->archiveTransitionAuthorized = true;
+
+        try {
+            $this->update(['status' => 'archived', 'published_at' => null]);
+        } finally {
+            $this->archiveTransitionAuthorized = false;
         }
 
         return true;
@@ -166,6 +277,9 @@ class Article extends Model
     {
         return match ($this->status) {
             'draft' => 'Brouillon',
+            'in_review' => 'En revue',
+            'scheduled' => 'Programmé',
+            'archived' => 'Archivé',
             'submitted' => 'Soumis à la relecture',
             'approved' => 'Approuvé',
             'rejected' => 'Rejeté',
@@ -193,6 +307,14 @@ class Article extends Model
     public function versions(): HasMany
     {
         return $this->hasMany(ArticleVersion::class);
+    }
+
+    public function history(): HasMany
+    {
+        return $this->hasMany(AuditLog::class, 'auditable_id')
+            ->where('auditable_type', self::class)
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
     }
 
     public function tags(): BelongsToMany

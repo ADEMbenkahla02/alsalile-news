@@ -30,6 +30,10 @@ class ArticlePolicy
 
     public function update(User $user, Article $article): bool
     {
+        if (in_array($article->status, ['scheduled', 'archived'], true)) {
+            return false;
+        }
+
         return $user->isEditorInChief() ||
             ($user->isJournalist() &&
                 $user->id === $article->author_id &&
@@ -62,7 +66,7 @@ class ArticlePolicy
         }
 
         if ($user->isEditorInChief()) {
-            return true;
+            return $user->hasPermission('articles.publish');
         }
 
         return $user->isJournalist() &&
@@ -73,5 +77,19 @@ class ArticlePolicy
     public function review(User $user): bool
     {
         return $user->is_active && ! $user->trashed() && $user->isEditorInChief();
+    }
+
+    public function schedule(User $user, Article $article): bool
+    {
+        return $this->publish($user, $article);
+    }
+
+    public function archive(User $user, Article $article): bool
+    {
+        return $user->is_active &&
+            ! $user->trashed() &&
+            $user->isEditorInChief() &&
+            $user->hasPermission('articles.delete') &&
+            $article->status === 'published';
     }
 }

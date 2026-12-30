@@ -23,6 +23,9 @@
                 @foreach (['draft' => 'Brouillon', 'submitted' => 'Soumis', 'approved' => 'Approuvé', 'rejected' => 'Rejeté', 'corrections_requested' => 'Corrections demandées', 'published' => 'Publié'] as $value => $label)
                     <option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>{{ $label }}</option>
                 @endforeach
+                @foreach (['in_review' => 'En revue', 'scheduled' => 'Programmé', 'archived' => 'Archivé'] as $value => $label)
+                    <option value="{{ $value }}" @selected(($filters['status'] ?? '') === $value)>{{ $label }}</option>
+                @endforeach
             </select>
         </label>
         <button class="rounded-md border border-slate-300 px-4 py-2 hover:bg-slate-50" type="submit">Filtrer</button>
@@ -39,6 +42,9 @@
                     </div>
                     <div class="flex items-center gap-3">
                         <span class="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium">{{ $article->statusLabel() }}</span>
+                        @can('view', $article)
+                            <a class="font-medium text-slate-700 hover:underline" href="{{ route('editorial.articles.history', $article) }}">Historique</a>
+                        @endcan
                         @can('update', $article)
                             <a class="font-medium text-blue-700 hover:underline" href="{{ route('editorial.articles.edit', $article) }}">Modifier</a>
                         @else

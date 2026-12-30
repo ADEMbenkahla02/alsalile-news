@@ -49,7 +49,7 @@ class EditorialWorkspaceController extends Controller
         abort_unless($request->user()->can('viewAny', Article::class), 403);
         $filters = $request->validate([
             'search' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'status' => ['sometimes', 'in:draft,submitted,approved,rejected,corrections_requested,published'],
+            'status' => ['sometimes', 'in:draft,submitted,in_review,corrections_requested,approved,scheduled,published,archived,rejected'],
         ]);
         $search = trim($filters['search'] ?? '');
         $articles = Article::query()
@@ -65,6 +65,29 @@ class EditorialWorkspaceController extends Controller
             ->withQueryString();
 
         return view('editorial.articles.index', compact('articles', 'filters'));
+    }
+
+    public function reviewQueue(Request $request): View
+    {
+        abort_unless($request->user()->can('review', Article::class), 403);
+
+        $articles = Article::query()
+            ->whereIn('status', ['submitted', 'in_review'])
+            ->with(['section', 'author'])
+            ->orderByRaw("case when status = 'in_review' then 0 else 1 end")
+            ->orderBy('updated_at')
+            ->paginate(20);
+
+        return view('editorial.articles.review-queue', compact('articles'));
+    }
+
+    public function history(Request $request, Article $article): View
+    {
+        abort_unless($request->user()->can('view', $article), 403);
+
+        $history = $article->history()->with('actor:id,name')->paginate(50);
+
+        return view('editorial.articles.history', compact('article', 'history'));
     }
 
     public function create(Request $request): View
@@ -124,25 +147,11 @@ class EditorialWorkspaceController extends Controller
         return redirect()->route('editorial.articles.edit', $article)->with('status', 'Article enregistré.');
     }
 
-    public function submit(Request $request, Article $article): RedirectResponse
+    public function submit(Request $request, Article $article, ArticleReviewService $reviewService): RedirectResponse
     {
-        abort_unless($request->user()->can('submit', $article), 403);
-        DB::transaction(function () use ($request, $article): void {
-            $article = Article::query()->lockForUpdate()->findOrFail($article->id);
-            abort_unless($request->user()->can('submit', $article), 403);
-            $oldStatus = $article->status;
-            $article->update(['status' => 'submitted']);
-            app(AuditLogger::class)->log(
-                'article.submitted',
-                $article,
-                null,
-                ['status' => $oldStatus],
-                ['status' => $article->status],
-                $request,
-            );
-        });
+        $reviewService->submit($article, $request->user(), $request);
 
-        return redirect()->route('editorial.articles.index')->with('status', 'Article soumis à la relecture.');
+        return redirect()->route('editorial.articles.index')->with('status', 'Article soumis pour relecture.');
     }
 
     public function approve(Request $request, Article $article, ArticleReviewService $reviewService): RedirectResponse
@@ -150,6 +159,13 @@ class EditorialWorkspaceController extends Controller
         $reviewService->approve($article, $request->user(), $request);
 
         return redirect()->route('editorial.articles.edit', $article)->with('status', 'Article approuvé; sa publication reste une étape distincte.');
+    }
+
+    public function startReview(Request $request, Article $article, ArticleReviewService $reviewService): RedirectResponse
+    {
+        $reviewService->startReview($article, $request->user(), $request);
+
+        return redirect()->route('editorial.articles.edit', $article)->with('status', 'Article pris en charge pour relecture.');
     }
 
     public function reject(Request $request, Article $article, ArticleReviewService $reviewService): RedirectResponse
@@ -191,6 +207,23 @@ class EditorialWorkspaceController extends Controller
         $cacheInvalidator->invalidate();
 
         return redirect()->route('editorial.articles.edit', $article)->with('status', 'Article publié.');
+    }
+
+    public function schedule(Request $request, Article $article, ArticleReviewService $reviewService): RedirectResponse
+    {
+        $data = $request->validate([
+            'scheduled_for' => ['required', 'date_format:Y-m-d\\TH:i'],
+        ]);
+        $reviewService->schedule($article, $request->user(), $data['scheduled_for'], $request);
+
+        return redirect()->route('editorial.articles.edit', $article)->with('status', 'Publication programmée à l’heure de Tunis.');
+    }
+
+    public function archive(Request $request, Article $article, ArticleReviewService $reviewService): RedirectResponse
+    {
+        $reviewService->archive($article, $request->user(), $request);
+
+        return redirect()->route('editorial.articles.index')->with('status', 'Article archivé.');
     }
 
     public function preview(Request $request, Article $article, ArticleContentSanitizer $sanitizer): View

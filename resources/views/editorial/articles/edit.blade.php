@@ -220,6 +220,12 @@
                     </form>
                 @endif
                 @if (auth()->user()->can('review', \App\Models\Article::class) && $article->status === 'submitted')
+                    <form method="POST" action="{{ route('editorial.articles.start-review', $article) }}">
+                        @csrf
+                        <button class="w-full rounded-md border border-blue-500 px-4 py-2 font-semibold text-blue-800 hover:bg-blue-50" type="submit">Prendre en charge la relecture</button>
+                    </form>
+                @endif
+                @if (auth()->user()->can('review', \App\Models\Article::class) && in_array($article->status, ['submitted', 'in_review'], true))
                     <section class="grid gap-3 rounded-lg border border-slate-200 bg-white p-4">
                         <h2 class="font-semibold">Relecture éditoriale</h2>
                         <form method="POST" action="{{ route('editorial.articles.approve', $article) }}">
@@ -241,6 +247,21 @@
                             <button class="rounded-md border border-red-500 px-4 py-2 font-semibold text-red-700 hover:bg-red-50" type="submit">Rejeter</button>
                         </form>
                     </section>
+                @endif
+                @if ($article->status === 'approved' && auth()->user()->can('schedule', $article))
+                    <form class="grid gap-2 rounded-lg border border-slate-200 bg-white p-4" method="POST" action="{{ route('editorial.articles.schedule', $article) }}">
+                        @csrf
+                        <label class="grid gap-1 text-sm font-medium" for="scheduled_for">Programmer (heure Africa/Tunis)
+                            <input class="rounded-md border border-slate-300 px-3 py-2" id="scheduled_for" name="scheduled_for" type="datetime-local" value="{{ old('scheduled_for', $article->scheduled_at?->copy()->setTimezone('Africa/Tunis')->format('Y-m-d\\TH:i')) }}" required>
+                        </label>
+                        <button class="rounded-md border border-blue-500 px-4 py-2 font-semibold text-blue-800 hover:bg-blue-50" type="submit">Programmer la publication</button>
+                    </form>
+                @endif
+                @if ($article->status === 'published' && auth()->user()->can('archive', $article))
+                    <form method="POST" action="{{ route('editorial.articles.archive', $article) }}">
+                        @csrf
+                        <button class="w-full rounded-md border border-slate-500 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50" type="submit">Archiver l’article</button>
+                    </form>
                 @endif
                 @if (auth()->user()->can('publish', $article))
                     <form method="POST" action="{{ route('editorial.articles.publish', $article) }}">

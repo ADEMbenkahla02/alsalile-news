@@ -15,6 +15,9 @@
                 <nav class="flex flex-wrap items-center gap-4 text-sm">
                     <a class="font-medium text-slate-700 hover:text-blue-700" href="{{ route('editorial.dashboard') }}">Tableau de bord</a>
                     <a class="font-medium text-slate-700 hover:text-blue-700" href="{{ route('editorial.articles.index') }}">Articles</a>
+                    @can('review', \App\Models\Article::class)
+                        <a class="font-medium text-slate-700 hover:text-blue-700" href="{{ route('editorial.articles.review-queue') }}">File de validation</a>
+                    @endcan
                     <a class="font-medium text-slate-700 hover:text-blue-700" href="{{ route('editorial.articles.create') }}">Nouvel article</a>
                     <a class="font-medium text-slate-700 hover:text-blue-700" href="{{ route('editorial.media.index') }}">Médiathèque</a>
                     <a class="font-medium text-slate-700 hover:text-blue-700" href="{{ route('editorial.password.edit') }}">Mot de passe</a>

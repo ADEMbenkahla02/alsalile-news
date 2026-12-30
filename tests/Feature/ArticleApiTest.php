@@ -141,7 +141,7 @@ class ArticleApiTest extends TestCase
         $this->postJson('/api/v1/articles/'.$article->id.'/publish')->assertOk();
         $this->getJson('/api/v1/articles')->assertOk()->assertJsonFragment(['slug' => $article->slug]);
         $this->getJson('/api/v1/articles/'.$article->id)->assertOk()->assertJsonPath('data.status', 'published');
-        $this->assertSame(2, Cache::get('articles:cache-version'));
+        $this->assertSame(3, Cache::get('articles:cache-version'));
 
         $this->patchJson('/api/v1/articles/'.$article->id, ['content' => '<p>New unreviewed content</p>'])
             ->assertOk()
@@ -150,7 +150,7 @@ class ArticleApiTest extends TestCase
 
         $this->assertSame('submitted', $article->refresh()->status);
         $this->assertNull($article->approved_content_hash);
-        $this->assertSame(3, Cache::get('articles:cache-version'));
+        $this->assertSame(4, Cache::get('articles:cache-version'));
         $this->getJson('/api/v1/articles')->assertOk()->assertJsonMissing(['slug' => $article->slug]);
         $this->getJson('/api/v1/articles/'.$article->id)->assertNotFound();
     }
@@ -251,7 +251,7 @@ class ArticleApiTest extends TestCase
         Sanctum::actingAs($user);
         $this->postJson('/api/v1/articles/'.$article->id.'/approve')->assertOk();
         $this->postJson('/api/v1/articles/'.$article->id.'/publish')->assertOk();
-        $this->assertSame(2, Cache::get('articles:cache-version'));
+        $this->assertSame(3, Cache::get('articles:cache-version'));
         $this->assertSame('preserve', Cache::get('unrelated:sentinel'));
     }
 }
